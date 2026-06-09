@@ -398,3 +398,94 @@ npm run dev
 | `http://localhost:3000/productos` | Interfaz web de gestión |
 | `http://localhost:3000/api/soap?wsdl` | WSDL del servicio |
 | `POST http://localhost:3000/api/soap` | Endpoint SOAP |
+
+---
+
+# Ejercicio 3 — API REST de Paquetes
+
+**Rama Git:** `ejercicio_3_API_REST`  
+**Tecnologías:** Next.js 16 · TypeScript · SQLite (better-sqlite3) · Tailwind CSS
+
+## ¿Qué hace?
+
+API REST que permite registrar y consultar paquetes en bodega. Los datos se guardan en la tabla `paquete` dentro de la misma base de datos SQLite del proyecto.
+
+## Instalación
+
+```bash
+cd soap-app
+npm install
+npm run dev
+```
+
+Abrí [http://localhost:3000/paquetes](http://localhost:3000/paquetes) en el navegador.
+
+## Endpoints
+
+### `GET /api/paquetes`
+
+Devuelve la lista de todos los paquetes registrados.
+
+**Respuesta 200:**
+```json
+[
+  {
+    "id": 1,
+    "codigo": "EC-XYZ-0001",
+    "destinatario": "María Pérez",
+    "fechaIngreso": "2025-11-01"
+  }
+]
+```
+
+---
+
+### `POST /api/paquetes`
+
+Registra un nuevo paquete en la base de datos.
+
+**Body (JSON):**
+```json
+{
+  "codigo": "EC-XYZ-0001",
+  "destinatario": "María Pérez",
+  "fechaIngreso": "2025-11-01"
+}
+```
+
+**Respuestas:**
+
+| Código | Caso |
+|--------|------|
+| `201 Created` | Paquete registrado correctamente |
+| `400 Bad Request` | Falta un campo o la fecha tiene formato inválido |
+| `409 Conflict` | Ya existe un paquete con ese `codigo` |
+
+## Validaciones
+
+| Campo | Regla |
+|-------|-------|
+| `codigo` | Requerido, no vacío, único en la base de datos |
+| `destinatario` | Requerido, máximo 100 caracteres |
+| `fechaIngreso` | Requerido, formato `YYYY-MM-DD`, fecha válida |
+
+## Tabla en la base de datos
+
+```sql
+CREATE TABLE IF NOT EXISTS paquete (
+  id            INTEGER      PRIMARY KEY AUTOINCREMENT,
+  codigo        VARCHAR(30)  NOT NULL UNIQUE,
+  destinatario  VARCHAR(100) NOT NULL,
+  fecha_ingreso DATE         NOT NULL
+);
+```
+
+El script completo está en `scripts/create_paquetes.sql` y en `create_paquetes.sql` fuera del proyecto.
+
+## Rutas disponibles
+
+| URL | Descripción |
+|-----|-------------|
+| `http://localhost:3000/paquetes` | Interfaz web (listar y registrar) |
+| `GET http://localhost:3000/api/paquetes` | Lista todos los paquetes (JSON) |
+| `POST http://localhost:3000/api/paquetes` | Registra un nuevo paquete (JSON) |
