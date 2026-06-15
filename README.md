@@ -489,3 +489,160 @@ El script completo está en `scripts/create_paquetes.sql` y en `create_paquetes.
 | `http://localhost:3000/paquetes` | Interfaz web (listar y registrar) |
 | `GET http://localhost:3000/api/paquetes` | Lista todos los paquetes (JSON) |
 | `POST http://localhost:3000/api/paquetes` | Registra un nuevo paquete (JSON) |
+
+---
+
+# Ejercicio 4 — API GraphQL de Estudiantes
+
+**Rama Git:** `ejercicio-4-graphql`  
+**Tecnologías:** Next.js 16 · TypeScript · GraphQL Yoga · SQLite (better-sqlite3) · Tailwind CSS
+
+## ¿Qué hace?
+
+API GraphQL completa con operaciones CRUD para gestionar estudiantes. Usa el mismo archivo SQLite del proyecto con una nueva tabla `estudiante`.
+
+## Instalación
+
+```bash
+cd soap-app
+npm install
+npm run dev
+```
+
+- Interfaz web: [http://localhost:3000/estudiantes](http://localhost:3000/estudiantes)
+- GraphQL Playground: [http://localhost:3000/api/graphql](http://localhost:3000/api/graphql)
+
+## Endpoint
+
+```
+POST /api/graphql   ← operaciones GraphQL
+GET  /api/graphql   ← abre el Playground interactivo en el navegador
+```
+
+## Schema GraphQL
+
+```graphql
+type Estudiante {
+  id: ID!
+  nombre: String!
+  correo: String!
+  carrera: String!
+  fecha_ingreso: String!
+  estado: Boolean!
+}
+
+input EstudianteInput {
+  nombre: String!
+  correo: String!
+  carrera: String!
+  fecha_ingreso: String!
+  estado: Boolean!
+}
+
+type Query {
+  estudiantes: [Estudiante]
+  estudiante(id: ID!): Estudiante
+}
+
+type Mutation {
+  crearEstudiante(input: EstudianteInput!): Estudiante
+  actualizarEstudiante(id: ID!, input: EstudianteInput!): Estudiante
+  eliminarEstudiante(id: ID!): Boolean
+}
+```
+
+## Ejemplos de uso
+
+### Query — Listar todos los estudiantes
+
+```graphql
+query {
+  estudiantes {
+    id
+    nombre
+    correo
+    carrera
+    fecha_ingreso
+    estado
+  }
+}
+```
+
+### Query — Obtener un estudiante por ID
+
+```graphql
+query {
+  estudiante(id: "1") {
+    id
+    nombre
+    correo
+    carrera
+    fecha_ingreso
+    estado
+  }
+}
+```
+
+### Mutation — Crear estudiante
+
+```graphql
+mutation {
+  crearEstudiante(input: {
+    nombre: "María García"
+    correo: "mgarcia@uni.edu"
+    carrera: "Ingeniería de Software"
+    fecha_ingreso: "2024-03-01"
+    estado: true
+  }) {
+    id
+    nombre
+    correo
+  }
+}
+```
+
+### Mutation — Actualizar estudiante
+
+```graphql
+mutation {
+  actualizarEstudiante(id: "1", input: {
+    nombre: "María García López"
+    correo: "mgarcia@uni.edu"
+    carrera: "Ingeniería de Software"
+    fecha_ingreso: "2024-03-01"
+    estado: false
+  }) {
+    id
+    nombre
+    estado
+  }
+}
+```
+
+### Mutation — Eliminar estudiante
+
+```graphql
+mutation {
+  eliminarEstudiante(id: "1")
+}
+```
+
+## Tabla en la base de datos
+
+```sql
+CREATE TABLE IF NOT EXISTS estudiante (
+  id            INTEGER      PRIMARY KEY AUTOINCREMENT,
+  nombre        VARCHAR(100) NOT NULL,
+  correo        VARCHAR(100) NOT NULL UNIQUE,
+  carrera       VARCHAR(100) NOT NULL,
+  fecha_ingreso DATE         NOT NULL,
+  estado        INTEGER      NOT NULL DEFAULT 1  -- 1=Activo, 0=Inactivo
+);
+```
+
+## Rutas disponibles
+
+| URL | Descripción |
+|-----|-------------|
+| `http://localhost:3000/estudiantes` | Interfaz web CRUD completa |
+| `http://localhost:3000/api/graphql` | Endpoint GraphQL + Playground interactivo |
