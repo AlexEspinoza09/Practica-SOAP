@@ -2,6 +2,7 @@
 
 import { useState, useEffect, FormEvent } from 'react'
 import Link from 'next/link'
+import LoginForm from '@/app/components/LoginForm'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -14,8 +15,6 @@ interface Paquete {
 
 type Tab = 'listar' | 'registrar'
 
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
 function formatDate(iso: string): string {
   const [year, month, day] = iso.split('-')
   return `${day}/${month}/${year}`
@@ -23,7 +22,7 @@ function formatDate(iso: string): string {
 
 // ─── Listar Tab ───────────────────────────────────────────────────────────────
 
-function ListarTab() {
+function ListarTab({ token }: { token: string }) {
   const [paquetes, setPaquetes] = useState<Paquete[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -32,7 +31,9 @@ function ListarTab() {
     setLoading(true)
     setError('')
     try {
-      const res = await fetch('/api/paquetes')
+      const res = await fetch('/api/paquetes', {
+        headers: { Authorization: `Bearer ${token}` },
+      })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error ?? 'Error al cargar')
       setPaquetes(data)
@@ -112,40 +113,30 @@ function ListarTab() {
 
 // ─── Registrar Tab ────────────────────────────────────────────────────────────
 
-function RegistrarTab({ onRegistrado }: { onRegistrado: () => void }) {
+function RegistrarTab({ token, onRegistrado }: { token: string; onRegistrado: () => void }) {
   const [form, setForm] = useState({ codigo: '', destinatario: '', fechaIngreso: '' })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState<Paquete | null>(null)
 
-  function set(field: string, value: string) {
+  function setField(field: string, value: string) {
     setForm(f => ({ ...f, [field]: value }))
     setError('')
     setSuccess(null)
-  }
-
-  function validate(): string {
-    if (!form.codigo.trim())        return 'El código es requerido.'
-    if (!form.destinatario.trim())  return 'El destinatario es requerido.'
-    if (form.destinatario.trim().length > 100) return 'El destinatario no puede superar 100 caracteres.'
-    if (!form.fechaIngreso)         return 'La fecha de ingreso es requerida.'
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(form.fechaIngreso)) return 'Formato de fecha inválido. Use YYYY-MM-DD.'
-    return ''
   }
 
   async function registrar(e: FormEvent) {
     e.preventDefault()
     setError('')
     setSuccess(null)
-
-    const err = validate()
-    if (err) { setError(err); return }
-
     setLoading(true)
     try {
       const res = await fetch('/api/paquetes', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           codigo: form.codigo.trim(),
           destinatario: form.destinatario.trim(),
@@ -176,7 +167,7 @@ function RegistrarTab({ onRegistrado }: { onRegistrado: () => void }) {
         <input
           type="text"
           value={form.codigo}
-          onChange={e => set('codigo', e.target.value)}
+          onChange={e => setField('codigo', e.target.value)}
           placeholder="Ej: EC-XYZ-0001"
           className="w-full border border-gray-300 rounded-xl px-4 py-2.5 font-mono text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
         />
@@ -189,7 +180,7 @@ function RegistrarTab({ onRegistrado }: { onRegistrado: () => void }) {
         <input
           type="text"
           value={form.destinatario}
-          onChange={e => set('destinatario', e.target.value)}
+          onChange={e => setField('destinatario', e.target.value)}
           placeholder="Nombre completo"
           maxLength={100}
           className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
@@ -204,7 +195,7 @@ function RegistrarTab({ onRegistrado }: { onRegistrado: () => void }) {
         <input
           type="date"
           value={form.fechaIngreso}
-          onChange={e => set('fechaIngreso', e.target.value)}
+          onChange={e => setField('fechaIngreso', e.target.value)}
           className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
         />
       </div>
@@ -246,9 +237,59 @@ function RegistrarTab({ onRegistrado }: { onRegistrado: () => void }) {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
+const SESSION_KEY = 'paquetes_jwt'
+
 export default function PaquetesPage() {
+  const [token, setToken] = useState<string | null>(null)
+  const [loginLoading, setLoginLoading] = useState(false)
+  const [loginError, setLoginError] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('listar')
   const [refreshKey, setRefreshKey] = useState(0)
+
+  useEffect(() => {
+    const saved = sessionStorage.getItem(SESSION_KEY)
+    if (saved) setToken(saved)
+  }, [])
+
+  async function handleLogin(username: string, password: string) {
+    setLoginLoading(true)
+    setLoginError(null)
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      })
+      const data = await res.json()
+      if (!res.ok) {
+        setLoginError(data.error ?? 'Credenciales inválidas')
+        return
+      }
+      sessionStorage.setItem(SESSION_KEY, data.token)
+      setToken(data.token)
+    } catch {
+      setLoginError('No se pudo conectar con el servidor.')
+    } finally {
+      setLoginLoading(false)
+    }
+  }
+
+  function handleLogout() {
+    sessionStorage.removeItem(SESSION_KEY)
+    setToken(null)
+  }
+
+  if (!token) {
+    return (
+      <LoginForm
+        title="Gestión de Paquetes"
+        subtitle="Autenticación JWT requerida para acceder"
+        onLogin={handleLogin}
+        loading={loginLoading}
+        error={loginError}
+      />
+    )
+  }
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'listar',    label: 'Listar paquetes' },
@@ -267,20 +308,33 @@ export default function PaquetesPage() {
             </svg>
           </div>
           <h1 className="text-3xl font-bold text-gray-900">Gestión de Paquetes</h1>
-          <p className="text-gray-500 mt-1 text-sm">API REST — SQLite</p>
+          <p className="text-gray-500 mt-1 text-sm">API REST — Protegida con JWT</p>
           <div className="flex items-center justify-center gap-4 mt-2">
             <Link href="/" className="text-xs text-indigo-500 hover:text-indigo-700 underline">
               ← Consulta de Países
             </Link>
             <Link href="/productos" className="text-xs text-indigo-500 hover:text-indigo-700 underline">
-              ← Gestión de Productos
+              Gestión de Productos →
             </Link>
+            <button
+              onClick={handleLogout}
+              className="text-xs text-red-500 hover:text-red-700 underline"
+            >
+              Cerrar sesión
+            </button>
           </div>
+        </div>
+
+        {/* JWT badge */}
+        <div className="flex items-center gap-2 bg-green-50 border border-green-200 rounded-lg px-4 py-2 mb-4 text-xs text-green-700">
+          <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+          </svg>
+          <span>Sesión autenticada con JWT — token válido por 2 horas</span>
         </div>
 
         {/* Card */}
         <div className="bg-white rounded-2xl shadow-xl overflow-hidden mb-4">
-          {/* Tabs */}
           <div className="flex border-b border-gray-100">
             {tabs.map(t => (
               <button
@@ -298,18 +352,19 @@ export default function PaquetesPage() {
           </div>
 
           <div className="p-6">
-            {tab === 'listar'    && <ListarTab key={refreshKey} />}
+            {tab === 'listar'    && <ListarTab key={refreshKey} token={token} />}
             {tab === 'registrar' && (
-              <RegistrarTab onRegistrado={() => { setRefreshKey(k => k + 1) }} />
+              <RegistrarTab token={token} onRegistrado={() => setRefreshKey(k => k + 1)} />
             )}
           </div>
         </div>
 
         {/* API info */}
         <div className="bg-white/60 rounded-xl px-5 py-4 text-xs text-gray-500 space-y-1">
-          <p className="font-semibold text-gray-600 mb-2">Endpoints REST</p>
+          <p className="font-semibold text-gray-600 mb-2">Endpoints REST (requieren Authorization: Bearer &lt;token&gt;)</p>
           <p><span className="font-mono bg-green-100 text-green-700 px-1.5 py-0.5 rounded">GET</span>  <span className="font-mono ml-1">/api/paquetes</span> — lista todos los paquetes</p>
           <p><span className="font-mono bg-blue-100 text-blue-700 px-1.5 py-0.5 rounded">POST</span> <span className="font-mono ml-1">/api/paquetes</span> — registra un nuevo paquete</p>
+          <p><span className="font-mono bg-yellow-100 text-yellow-700 px-1.5 py-0.5 rounded">POST</span> <span className="font-mono ml-1">/api/auth/login</span> — obtiene el token JWT</p>
         </div>
       </div>
     </div>

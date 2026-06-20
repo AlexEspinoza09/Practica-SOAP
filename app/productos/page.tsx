@@ -2,6 +2,7 @@
 
 import { useState, useEffect, FormEvent } from 'react'
 import Link from 'next/link'
+import LoginForm from '@/app/components/LoginForm'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -14,13 +15,25 @@ interface Producto {
   estado: string
 }
 
+interface Credentials { username: string; password: string }
+
 type Tab = 'listar' | 'buscar' | 'registrar'
 
 // ─── SOAP Client Helpers ─────────────────────────────────────────────────────
 
-function buildEnvelope(operation: string, params = ''): string {
+const WSSE_NS = 'http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd'
+
+function buildEnvelope(operation: string, creds: Credentials, params = ''): string {
   return `<?xml version="1.0" encoding="utf-8"?>
 <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+  <soap:Header>
+    <wsse:Security xmlns:wsse="${WSSE_NS}">
+      <wsse:UsernameToken>
+        <wsse:Username>${creds.username}</wsse:Username>
+        <wsse:Password>${creds.password}</wsse:Password>
+      </wsse:UsernameToken>
+    </wsse:Security>
+  </soap:Header>
   <soap:Body>
     <${operation} xmlns="http://productos.soap.local">
       ${params}
@@ -29,11 +42,11 @@ function buildEnvelope(operation: string, params = ''): string {
 </soap:Envelope>`
 }
 
-async function callSoap(operation: string, params = ''): Promise<Document> {
+async function callSoap(operation: string, creds: Credentials, params = ''): Promise<Document> {
   const res = await fetch('/api/soap', {
     method: 'POST',
     headers: { 'Content-Type': 'text/xml; charset=utf-8' },
-    body: buildEnvelope(operation, params),
+    body: buildEnvelope(operation, creds, params),
   })
   const text = await res.text()
   const doc = new DOMParser().parseFromString(text, 'text/xml')
@@ -98,7 +111,7 @@ function ProductoCard({ p }: { p: Producto }) {
 
 // ─── Tabs ─────────────────────────────────────────────────────────────────────
 
-function ListarTab() {
+function ListarTab({ creds }: { creds: Credentials }) {
   const [productos, setProductos] = useState<Producto[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -107,7 +120,7 @@ function ListarTab() {
     setLoading(true)
     setError('')
     try {
-      const doc = await callSoap('listarProductos')
+      const doc = await callSoap('listarProductos', creds)
       const items = Array.from(doc.getElementsByTagNameNS('*', 'producto'))
       setProductos(items.map(parseProducto))
     } catch (e: unknown) {
@@ -185,7 +198,7 @@ function ListarTab() {
   )
 }
 
-function BuscarTab() {
+function BuscarTab({ creds }: { creds: Credentials }) {
   const [idInput, setIdInput] = useState('')
   const [producto, setProducto] = useState<Producto | null>(null)
   const [loading, setLoading] = useState(false)
@@ -196,18 +209,12 @@ function BuscarTab() {
     setError('')
     setProducto(null)
 
-    if (!idInput.trim()) {
-      setError('Ingrese el ID del producto.')
-      return
-    }
-    if (!/^\d+$/.test(idInput.trim())) {
-      setError('El ID debe ser un número entero positivo.')
-      return
-    }
+    if (!idInput.trim()) { setError('Ingrese el ID del producto.'); return }
+    if (!/^\d+$/.test(idInput.trim())) { setError('El ID debe ser un número entero positivo.'); return }
 
     setLoading(true)
     try {
-      const doc = await callSoap('obtenerProductoPorId', `<id>${idInput.trim()}</id>`)
+      const doc = await callSoap('obtenerProductoPorId', creds, `<id>${idInput.trim()}</id>`)
       const el = doc.getElementsByTagNameNS('*', 'producto')[0]
       if (el) setProducto(parseProducto(el))
     } catch (e: unknown) {
@@ -252,7 +259,7 @@ function BuscarTab() {
   )
 }
 
-function RegistrarTab({ onRegistrado }: { onRegistrado: () => void }) {
+function RegistrarTab({ creds, onRegistrado }: { creds: Credentials; onRegistrado: () => void }) {
   const [form, setForm] = useState({
     nombre: '', descripcion: '', precio: '', stock: '', estado: 'ACTIVO',
   })
@@ -260,20 +267,10 @@ function RegistrarTab({ onRegistrado }: { onRegistrado: () => void }) {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
-  function set(field: string, value: string) {
+  function setField(field: string, value: string) {
     setForm(f => ({ ...f, [field]: value }))
     setError('')
     setSuccess('')
-  }
-
-  function validate(): string {
-    if (!form.nombre.trim()) return 'El nombre no puede estar vacío.'
-    const precio = parseFloat(form.precio)
-    if (isNaN(precio) || precio <= 0) return 'El precio debe ser mayor a 0.'
-    const stock = parseInt(form.stock, 10)
-    if (isNaN(stock) || stock < 0) return 'El stock debe ser 0 o mayor.'
-    if (form.estado !== 'ACTIVO' && form.estado !== 'INACTIVO') return 'El estado debe ser ACTIVO o INACTIVO.'
-    return ''
   }
 
   async function registrar(e: FormEvent) {
@@ -281,8 +278,11 @@ function RegistrarTab({ onRegistrado }: { onRegistrado: () => void }) {
     setError('')
     setSuccess('')
 
-    const err = validate()
-    if (err) { setError(err); return }
+    if (!form.nombre.trim()) { setError('El nombre no puede estar vacío.'); return }
+    const precio = parseFloat(form.precio)
+    if (isNaN(precio) || precio <= 0) { setError('El precio debe ser mayor a 0.'); return }
+    const stock = parseInt(form.stock, 10)
+    if (isNaN(stock) || stock < 0) { setError('El stock debe ser 0 o mayor.'); return }
 
     setLoading(true)
     try {
@@ -292,7 +292,7 @@ function RegistrarTab({ onRegistrado }: { onRegistrado: () => void }) {
         <precio>${form.precio}</precio>
         <stock>${form.stock}</stock>
         <estado>${form.estado}</estado>`
-      const doc = await callSoap('registrarProducto', params)
+      const doc = await callSoap('registrarProducto', creds, params)
       const msg = doc.getElementsByTagNameNS('*', 'mensaje')[0]?.textContent ?? 'Producto registrado'
       setSuccess(msg)
       setForm({ nombre: '', descripcion: '', precio: '', stock: '', estado: 'ACTIVO' })
@@ -312,7 +312,7 @@ function RegistrarTab({ onRegistrado }: { onRegistrado: () => void }) {
           <input
             type="text"
             value={form.nombre}
-            onChange={e => set('nombre', e.target.value)}
+            onChange={e => setField('nombre', e.target.value)}
             placeholder="Ej: Laptop Gamer"
             className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
           />
@@ -323,7 +323,7 @@ function RegistrarTab({ onRegistrado }: { onRegistrado: () => void }) {
           <input
             type="text"
             value={form.descripcion}
-            onChange={e => set('descripcion', e.target.value)}
+            onChange={e => setField('descripcion', e.target.value)}
             placeholder="Descripción del producto"
             className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
           />
@@ -336,7 +336,7 @@ function RegistrarTab({ onRegistrado }: { onRegistrado: () => void }) {
             step="0.01"
             min="0.01"
             value={form.precio}
-            onChange={e => set('precio', e.target.value)}
+            onChange={e => setField('precio', e.target.value)}
             placeholder="0.00"
             className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
           />
@@ -348,7 +348,7 @@ function RegistrarTab({ onRegistrado }: { onRegistrado: () => void }) {
             type="number"
             min="0"
             value={form.stock}
-            onChange={e => set('stock', e.target.value)}
+            onChange={e => setField('stock', e.target.value)}
             placeholder="0"
             className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition"
           />
@@ -358,7 +358,7 @@ function RegistrarTab({ onRegistrado }: { onRegistrado: () => void }) {
           <label className="block text-sm font-semibold text-gray-700 mb-1">Estado *</label>
           <select
             value={form.estado}
-            onChange={e => set('estado', e.target.value)}
+            onChange={e => setField('estado', e.target.value)}
             className="w-full border border-gray-300 rounded-xl px-4 py-2.5 text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition bg-white"
           >
             <option value="ACTIVO">ACTIVO</option>
@@ -406,9 +406,66 @@ function RegistrarTab({ onRegistrado }: { onRegistrado: () => void }) {
 
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
+const SESSION_KEY = 'productos_wsse'
+
 export default function ProductosPage() {
+  const [creds, setCreds] = useState<Credentials | null>(null)
+  const [loginLoading, setLoginLoading] = useState(false)
+  const [loginError, setLoginError] = useState<string | null>(null)
   const [tab, setTab] = useState<Tab>('listar')
   const [refreshKey, setRefreshKey] = useState(0)
+
+  useEffect(() => {
+    const saved = sessionStorage.getItem(SESSION_KEY)
+    if (saved) {
+      try { setCreds(JSON.parse(saved)) } catch { /* ignore */ }
+    }
+  }, [])
+
+  async function handleLogin(username: string, password: string) {
+    setLoginLoading(true)
+    setLoginError(null)
+    try {
+      const testEnvelope = buildEnvelope('listarProductos', { username, password })
+      const res = await fetch('/api/soap', {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/xml; charset=utf-8' },
+        body: testEnvelope,
+      })
+      const text = await res.text()
+      const doc = new DOMParser().parseFromString(text, 'text/xml')
+      const fault = doc.getElementsByTagNameNS('*', 'Fault')[0]
+      if (fault) {
+        const msg = doc.getElementsByTagNameNS('*', 'faultstring')[0]?.textContent ?? 'Credenciales inválidas'
+        setLoginError(msg)
+        return
+      }
+      const saved = { username, password }
+      sessionStorage.setItem(SESSION_KEY, JSON.stringify(saved))
+      setCreds(saved)
+    } catch {
+      setLoginError('No se pudo conectar con el servidor.')
+    } finally {
+      setLoginLoading(false)
+    }
+  }
+
+  function handleLogout() {
+    sessionStorage.removeItem(SESSION_KEY)
+    setCreds(null)
+  }
+
+  if (!creds) {
+    return (
+      <LoginForm
+        title="Gestión de Productos"
+        subtitle="Autenticación WS-Security requerida para acceder"
+        onLogin={handleLogin}
+        loading={loginLoading}
+        error={loginError}
+      />
+    )
+  }
 
   const tabs: { id: Tab; label: string }[] = [
     { id: 'listar',    label: 'Listar productos' },
@@ -428,10 +485,29 @@ export default function ProductosPage() {
             </svg>
           </div>
           <h1 className="text-3xl font-bold text-gray-900">Gestión de Productos</h1>
-          <p className="text-gray-500 mt-1 text-sm">Servicio SOAP propio — SQLite</p>
-          <Link href="/" className="inline-block mt-2 text-xs text-indigo-500 hover:text-indigo-700 underline">
-            ← Volver a Consulta de Países
-          </Link>
+          <p className="text-gray-500 mt-1 text-sm">Servicio SOAP — Protegido con WS-Security</p>
+          <div className="flex items-center justify-center gap-4 mt-2">
+            <Link href="/" className="text-xs text-indigo-500 hover:text-indigo-700 underline">
+              ← Consulta de Países
+            </Link>
+            <Link href="/paquetes" className="text-xs text-indigo-500 hover:text-indigo-700 underline">
+              Gestión de Paquetes →
+            </Link>
+            <button
+              onClick={handleLogout}
+              className="text-xs text-red-500 hover:text-red-700 underline"
+            >
+              Cerrar sesión
+            </button>
+          </div>
+        </div>
+
+        {/* WS-Security badge */}
+        <div className="flex items-center gap-2 bg-amber-50 border border-amber-200 rounded-lg px-4 py-2 mb-4 text-xs text-amber-700">
+          <svg className="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/>
+          </svg>
+          <span>Sesión autenticada con WS-Security UsernameToken como <strong>{creds.username}</strong></span>
         </div>
 
         {/* Tab nav */}
@@ -452,12 +528,11 @@ export default function ProductosPage() {
             ))}
           </div>
 
-          {/* Tab content */}
           <div className="p-6">
-            {tab === 'listar'    && <ListarTab key={refreshKey} />}
-            {tab === 'buscar'    && <BuscarTab />}
+            {tab === 'listar'    && <ListarTab key={refreshKey} creds={creds} />}
+            {tab === 'buscar'    && <BuscarTab creds={creds} />}
             {tab === 'registrar' && (
-              <RegistrarTab onRegistrado={() => setRefreshKey(k => k + 1)} />
+              <RegistrarTab creds={creds} onRegistrado={() => setRefreshKey(k => k + 1)} />
             )}
           </div>
         </div>

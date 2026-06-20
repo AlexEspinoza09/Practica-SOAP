@@ -1,5 +1,6 @@
 import Database from 'better-sqlite3'
 import path from 'path'
+import bcrypt from 'bcryptjs'
 
 const DB_PATH = path.join(process.cwd(), 'productos.db')
 
@@ -31,9 +32,24 @@ function getDb(): Database.Database {
         fecha_ingreso DATE         NOT NULL,
         estado        INTEGER      NOT NULL DEFAULT 1
       );
+      CREATE TABLE IF NOT EXISTS users (
+        id            INTEGER      PRIMARY KEY AUTOINCREMENT,
+        username      VARCHAR(50)  NOT NULL UNIQUE,
+        password_hash VARCHAR(255) NOT NULL
+      );
     `)
+    seedUsers(_db)
   }
   return _db
+}
+
+function seedUsers(db: Database.Database): void {
+  const count = (db.prepare('SELECT COUNT(*) as c FROM users').get() as { c: number }).c
+  if (count === 0) {
+    const insert = db.prepare('INSERT INTO users (username, password_hash) VALUES (?, ?)')
+    insert.run('admin', bcrypt.hashSync('admin123', 10))
+    insert.run('usuario', bcrypt.hashSync('pass123', 10))
+  }
 }
 
 export interface Producto {
@@ -150,4 +166,16 @@ export function actualizarEstudiante(id: number, input: Omit<Estudiante, 'id'>):
 
 export function eliminarEstudiante(id: number): boolean {
   return getDb().prepare('DELETE FROM estudiante WHERE id = ?').run(id).changes > 0
+}
+
+// ─── Users ────────────────────────────────────────────────────────────────────
+
+export interface User {
+  id: number
+  username: string
+  password_hash: string
+}
+
+export function findUserByUsername(username: string): User | undefined {
+  return getDb().prepare('SELECT * FROM users WHERE username = ?').get(username) as User | undefined
 }

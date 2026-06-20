@@ -93,4 +93,5 @@ const { handleRequest } = createYoga({
   graphqlEndpoint: '/api/graphql',
 })
 
-export { handleRequest as GET, handleRequest as POST }
+export function GET(req: Request) { return handleRequest(req, {}) }
+export function POST(req: Request) { return handleRequest(req, {}) }

@@ -3,8 +3,10 @@ import {
   listarProductos,
   obtenerProductoPorId,
   registrarProducto,
+  findUserByUsername,
   type Producto,
 } from '@/lib/db'
+import { checkPassword } from '@/lib/auth'
 
 const NS = 'http://productos.soap.local'
 
@@ -17,11 +19,24 @@ function xml(body: string, status = 200): Response {
   )
 }
 
-function fault(message: string): Response {
+function fault(message: string, code = 'soap:Client', status = 400): Response {
   return xml(
-    `<soap:Fault>\n      <faultcode>soap:Client</faultcode>\n      <faultstring>${message}</faultstring>\n    </soap:Fault>`,
-    400
+    `<soap:Fault>\n      <faultcode>${code}</faultcode>\n      <faultstring>${message}</faultstring>\n    </soap:Fault>`,
+    status
   )
+}
+
+function authFault(): Response {
+  return fault('Acceso no autorizado. Se requiere WS-Security UsernameToken válido.', 'soap:Client', 401)
+}
+
+function validateWsSecurity(rawXml: string): boolean {
+  const username = get(rawXml, 'Username')
+  const password = get(rawXml, 'Password')
+  if (!username || !password) return false
+  const user = findUserByUsername(username)
+  if (!user) return false
+  return checkPassword(password, user.password_hash)
 }
 
 function get(rawXml: string, tag: string): string {
@@ -150,6 +165,8 @@ export async function POST(request: NextRequest) {
   } catch {
     return fault('No se pudo leer el cuerpo de la solicitud')
   }
+
+  if (!validateWsSecurity(rawXml)) return authFault()
 
   const opMatch = rawXml.match(
     /<(?:[^:>]+:)?(listarProductos|obtenerProductoPorId|registrarProducto)[\s/>]/

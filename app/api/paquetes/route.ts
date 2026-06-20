@@ -1,12 +1,32 @@
 import { NextRequest } from 'next/server'
 import { listarPaquetes, insertarPaquete } from '@/lib/db'
+import { verifyToken, extractBearerToken } from '@/lib/auth'
 
-export async function GET() {
+function requireAuth(request: NextRequest): Response | null {
+  const token = extractBearerToken(request.headers.get('Authorization'))
+  if (!token) {
+    return Response.json({ error: 'Token de autorización requerido.' }, { status: 401 })
+  }
+  try {
+    verifyToken(token)
+    return null
+  } catch {
+    return Response.json({ error: 'Token inválido o expirado.' }, { status: 401 })
+  }
+}
+
+export async function GET(request: NextRequest) {
+  const authError = requireAuth(request)
+  if (authError) return authError
+
   const paquetes = listarPaquetes()
   return Response.json(paquetes, { status: 200 })
 }
 
 export async function POST(request: NextRequest) {
+  const authError = requireAuth(request)
+  if (authError) return authError
+
   let body: Record<string, unknown>
   try {
     body = await request.json()
@@ -15,8 +35,6 @@ export async function POST(request: NextRequest) {
   }
 
   const { codigo, destinatario, fechaIngreso } = body
-
-  // ── Validaciones ──────────────────────────────────────────────────────────
 
   if (!codigo || !String(codigo).trim()) {
     return Response.json({ error: 'El campo codigo es requerido' }, { status: 400 })
@@ -44,8 +62,6 @@ export async function POST(request: NextRequest) {
       { status: 400 }
     )
   }
-
-  // ── Insertar ──────────────────────────────────────────────────────────────
 
   try {
     const paquete = insertarPaquete(
