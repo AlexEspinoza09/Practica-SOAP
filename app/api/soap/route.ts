@@ -33,14 +33,18 @@ function authFault(): Response {
 function validateWsSecurity(rawXml: string): boolean {
   const username = get(rawXml, 'Username')
   const password = get(rawXml, 'Password')
-  if (!username || !password) return false
+  console.log('[WS-Sec] username:', JSON.stringify(username), '| password:', JSON.stringify(password))
+  if (!username || !password) { console.log('[WS-Sec] FAIL: credenciales vacías'); return false }
   const user = findUserByUsername(username)
+  console.log('[WS-Sec] user found:', user ? user.username : 'NOT FOUND')
   if (!user) return false
-  return checkPassword(password, user.password_hash)
+  const ok = checkPassword(password, user.password_hash)
+  console.log('[WS-Sec] checkPassword:', ok)
+  return ok
 }
 
 function get(rawXml: string, tag: string): string {
-  const m = rawXml.match(new RegExp(`<(?:[^:>]+:)?${tag}[^>]*>([^<]*)<`, 'i'))
+  const m = rawXml.match(new RegExp(`<(?:[^:>]+:)?${tag}(?=[\\s>/])[^>]*>([^<]*)`, 'i'))
   return m?.[1]?.trim() ?? ''
 }
 
